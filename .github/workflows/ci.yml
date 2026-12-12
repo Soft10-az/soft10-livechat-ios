@@ -1,0 +1,21 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (macOS host, pure logic)
+        run: swift test
+      - name: Build the library for iOS Simulator
+        run: xcodebuild -scheme Soft10LiveChat -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build
+      - name: Build the example app
+        run: |
+          xcodebuild -project Example/Soft10LiveChatExample.xcodeproj -scheme Soft10LiveChatExample \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO
+      - name: Podspec lint
+        run: pod lib lint --allow-warnings
