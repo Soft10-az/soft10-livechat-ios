@@ -313,10 +313,25 @@ final class SessionRecoveryTests: XCTestCase {
     func testUnreadEndpointSessionInvalidTriggersRecovery() async throws {
         let h = CoreHarness()
         try await identified(h)
+        // configure() and identify() each refresh the unread count in the background. Let both
+        // land first, or on a slow machine one of them meets the 401 below, starts the recovery
+        // itself and the call under test returns before that recovery finishes.
+        await waitForUnreadRequests(h, count: 2)
         h.transport.on("GET /api/live-chat/sdk/unread", status: 401, json: MockTransport.failure(status: 401, code: "SESSION_INVALID"))
+        // The new session is valid: the refresh that follows the recovery sign-in succeeds.
+        h.transport.on("GET /api/live-chat/sdk/unread", json: MockTransport.ok(["count": 0]))
         h.transport.on("POST /api/live-chat/sdk/identify", json: MockTransport.ok(["session_token": sessionB, "rotated": true, "user_id": "42"]))
         _ = await h.core.refreshUnread()
+        for _ in 0..<50 where h.store().sessionToken != sessionB { try await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(h.store().sessionToken, sessionB)
+        XCTAssertEqual(h.transport.requests(for: "POST /api/live-chat/sdk/identify").count, 2, "one sign-in plus exactly one recovery")
+    }
+
+    private func waitForUnreadRequests(_ h: CoreHarness, count: Int) async {
+        for _ in 0..<200 where h.transport.requests(for: "GET /api/live-chat/sdk/unread").count < count {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 20_000_000)
     }
 
     func testBecomingActiveRetriesAMissingSession() async throws {
